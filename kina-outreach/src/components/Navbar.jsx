@@ -75,7 +75,7 @@ function Navbar() {
             ))}
 
             <a
-              href="#register"
+              href="/register"
               onClick={() => setMenuOpen(false)}
               className="rounded-lg bg-green-800 px-5 py-3 text-center text-sm font-semibold text-white"
             >
