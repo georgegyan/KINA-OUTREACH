@@ -1,4 +1,3 @@
-
 import { useState } from 'react'
 import {
   ArrowLeft,
@@ -9,6 +8,7 @@ import {
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
+import { supabase } from '../lib/supabase'
 
 const initialForm = {
   fullName: '',
@@ -188,6 +188,8 @@ function Register() {
   const [form, setForm] = useState(initialForm)
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submissionError, setSubmissionError] = useState('')
 
   const updateField = (event) => {
     const { name, value } = event.target
@@ -279,14 +281,58 @@ function Register() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
 
     if (!validateStep()) return
 
-    // Actual database submission will be implemented in Milestone 4.
-    setSubmitted(true)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setIsSubmitting(true)
+    setSubmissionError('')
+
+    // Map the form's JavaScript field names to the Supabase table columns.
+    const registration = {
+      full_name: form.fullName.trim(),
+      gender: form.gender,
+      whatsapp: form.whatsapp.trim(),
+      other_contact: form.otherContact.trim() || null,
+      occupation: form.occupation.trim(),
+      programme: form.programme.trim() || null,
+      languages: form.languages.trim(),
+      church: form.church.trim(),
+      church_role: form.churchRole.trim(),
+      previous_outreach: form.previousOutreach,
+      last_participation: form.lastParticipation.trim() || null,
+      expectations: form.expectations.trim(),
+      holy_spirit: form.holySpirit,
+      medical_condition: form.medicalCondition,
+      medical_details:
+        form.medicalCondition === 'Yes' ? form.medicalDetails.trim() : null,
+      food_allergy: form.foodAllergy,
+      allergy_details:
+        form.foodAllergy === 'Yes' ? form.allergyDetails.trim() : null,
+      emergency_name: form.emergencyName.trim(),
+      emergency_contact: form.emergencyContact.trim(),
+      departure_location: form.departureLocation,
+    }
+
+    try {
+      const { error } = await supabase
+        .from('registrations')
+        .insert([registration])
+
+      if (error) throw error
+
+      setSubmitted(true)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (error) {
+      console.error('Registration submission failed:', error)
+      setSubmissionError(
+        error.message ||
+          'We could not submit your registration. Please try again.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   if (submitted) {
@@ -301,14 +347,12 @@ function Register() {
             </div>
 
             <h1 className="mt-6 text-2xl font-bold text-green-950">
-              Form validation successful!
+              Registration submitted successfully!
             </h1>
 
             <p className="mt-4 leading-7 text-gray-600">
-              Your information has passed the form checks.
-              The registration database is not connected yet,
-              so your details have not been saved or submitted
-              to the organizers.
+              Thank you for registering for KINA Outreach.
+              Your information has been received and saved successfully.
             </p>
 
             <button
@@ -316,6 +360,9 @@ function Register() {
               onClick={() => {
                 setSubmitted(false)
                 setStep(0)
+                setForm(initialForm)
+                setErrors({})
+                setSubmissionError('')
               }}
               className="mt-8 rounded-lg bg-green-800 px-6 py-3 font-semibold text-white hover:bg-green-900"
             >
@@ -394,6 +441,19 @@ function Register() {
             onSubmit={handleSubmit}
             className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm md:p-9"
           >
+            {submissionError && (
+              <div
+                role="alert"
+                className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-800"
+              >
+                <p className="font-semibold">Registration was not submitted.</p>
+                <p>{submissionError}</p>
+                <p className="mt-1">
+                  Your information is still on this form. Please check your
+                  connection and try again.
+                </p>
+              </div>
+            )}
             {/* STEP 1 */}
             {step === 0 && (
               <div className="space-y-6">
@@ -773,10 +833,11 @@ function Register() {
               ) : (
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-800 px-7 py-3 text-sm font-semibold text-white transition hover:bg-green-900"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-800 px-7 py-3 text-sm font-semibold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Complete Form Check
-                  <Check size={18} />
+                  {isSubmitting ? 'Submitting Registration...' : 'Submit Registration'}
+                  {!isSubmitting && <Check size={18} />}
                 </button>
               )}
             </div>
@@ -794,3 +855,4 @@ function Register() {
 }
 
 export default Register
+
