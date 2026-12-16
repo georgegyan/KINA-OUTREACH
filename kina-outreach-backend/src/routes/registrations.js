@@ -1,6 +1,6 @@
 
 import { Router } from 'express'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { requireAdmin } from '../middleware/auth.js'
@@ -8,17 +8,34 @@ import { requireAdmin } from '../middleware/auth.js'
 const router = Router()
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
-const storagePath = path.resolve(
-  currentDirectory,
-  '../../data/registrations.json',
-)
+
+// Render's persistent disk will use /var/data.
+// Locally, registrations remain in the backend's data folder.
+const dataDirectory =
+  process.env.DATA_DIR || path.resolve(currentDirectory, '../../data')
+
+const storagePath = path.join(dataDirectory, 'registrations.json')
+
+async function ensureStorage() {
+  await mkdir(dataDirectory, { recursive: true })
+
+  try {
+    await readFile(storagePath, 'utf8')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    await writeFile(storagePath, '[]', 'utf8')
+  }
+}
 
 async function readRegistrations() {
+  await ensureStorage()
   const contents = await readFile(storagePath, 'utf8')
   return JSON.parse(contents)
 }
 
 async function saveRegistrations(registrations) {
+  await ensureStorage()
+
   await writeFile(
     storagePath,
     JSON.stringify(registrations, null, 2),
