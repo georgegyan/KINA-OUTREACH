@@ -125,6 +125,47 @@ router.post('/', async (req, res) => {
   }
 })
 
+router.patch('/:id/status', requireAdmin, async (req, res) => {
+  try {
+    const { status } = req.body
+
+    const allowedStatuses = ['pending', 'confirmed', 'cancelled']
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        message: 'Invalid registration status.',
+      })
+    }
+
+    const registrations = await readRegistrations()
+
+    const index = registrations.findIndex(
+      (registration) => registration.id === req.params.id,
+    )
+
+    if (index === -1) {
+      return res.status(404).json({
+        message: 'Registration not found.',
+      })
+    }
+
+    registrations[index].registrationStatus = status
+
+    await saveRegistrations(registrations)
+
+    return res.json({
+      message: 'Registration status updated.',
+      registration: registrations[index],
+    })
+  } catch (error) {
+    console.error('Status update error:', error)
+
+    return res.status(500).json({
+      message: 'Unable to update registration status.',
+    })
+  }
+})
+
 router.get('/', requireAdmin, async (req, res) => {
   try {
     const registrations = await readRegistrations()
