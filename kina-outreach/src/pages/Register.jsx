@@ -8,7 +8,6 @@ import {
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
-import { supabase } from '../lib/supabase'
 
 const initialForm = {
   fullName: '',
@@ -289,43 +288,34 @@ function Register() {
     setIsSubmitting(true)
     setSubmissionError('')
 
-    // Map the form's JavaScript field names to the Supabase table columns.
-    const registration = {
-      full_name: form.fullName.trim(),
-      gender: form.gender,
-      whatsapp: form.whatsapp.trim(),
-      other_contact: form.otherContact.trim() || null,
-      occupation: form.occupation.trim(),
-      programme: form.programme.trim() || null,
-      languages: form.languages.trim(),
-      church: form.church.trim(),
-      church_role: form.churchRole.trim(),
-      previous_outreach: form.previousOutreach,
-      last_participation: form.lastParticipation.trim() || null,
-      expectations: form.expectations.trim(),
-      holy_spirit: form.holySpirit,
-      medical_condition: form.medicalCondition,
-      medical_details:
-        form.medicalCondition === 'Yes' ? form.medicalDetails.trim() : null,
-      food_allergy: form.foodAllergy,
-      allergy_details:
-        form.foodAllergy === 'Yes' ? form.allergyDetails.trim() : null,
-      emergency_name: form.emergencyName.trim(),
-      emergency_contact: form.emergencyContact.trim(),
-      departure_location: form.departureLocation,
-    }
-
     try {
-      const { error } = await supabase
-        .from('registrations')
-        .insert([registration])
+      const apiUrl = import.meta.env.VITE_API_URL
 
-      if (error) throw error
+      if (!apiUrl) {
+        throw new Error('Backend API address is not configured.')
+      }
+
+      const response = await fetch(`${apiUrl}/registrations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(form),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result.message || 'We could not submit your registration.',
+        )
+      }
 
       setSubmitted(true)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (error) {
       console.error('Registration submission failed:', error)
+
       setSubmissionError(
         error.message ||
           'We could not submit your registration. Please try again.',

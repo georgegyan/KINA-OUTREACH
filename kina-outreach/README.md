@@ -2,12 +2,11 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
-## Supabase configuration
+## Backend API configuration
 
-The app loads its Supabase settings from the repository-root `.env` file (the
-parent directory of `kina-outreach`). Copy `.env.example` there and set
-`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` using your Supabase project
-settings. Restart the Vite development server after changing the file.
+The app loads `VITE_API_URL` from the repository-root `.env` file (the parent
+directory of `kina-outreach`). Set it to the backend API base URL, such as
+`http://localhost:5000/api`, then restart the Vite development server.
 
 Currently, two official plugins are available:
 
