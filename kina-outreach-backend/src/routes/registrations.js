@@ -1,45 +1,86 @@
 
 import { Router } from 'express'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import {
+  S3Client,
+  GetObjectCommand,
+  PutObjectCommand,
+} from '@aws-sdk/client-s3'
+
 import { requireAdmin } from '../middleware/auth.js'
 
 const router = Router()
 
-const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
+// Check that all required Cloudflare R2 environment variables exist.
+const requiredR2Env = [
+  'R2_ENDPOINT',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET_NAME',
+]
 
-// Render's persistent disk will use /var/data.
-// Locally, registrations remain in the backend's data folder.
-const dataDirectory =
-  process.env.DATA_DIR || path.resolve(currentDirectory, '../../data')
+const missingR2Env = requiredR2Env.filter(
+  (key) => !process.env[key],
+)
 
-const storagePath = path.join(dataDirectory, 'registrations.json')
+if (missingR2Env.length > 0) {
+  throw new Error(
+    `Missing R2 environment variables: ${missingR2Env.join(', ')}`,
+  )
+}
 
-async function ensureStorage() {
-  await mkdir(dataDirectory, { recursive: true })
+// Connect to Cloudflare R2.
+const s3 = new S3Client({
+  region: 'auto',
+  endpoint: process.env.R2_ENDPOINT,
+  credentials: {
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+  },
+})
 
+const bucket = process.env.R2_BUCKET_NAME
+const objectKey = 'registrations.json'
+
+// Retrieve registrations from Cloudflare R2.
+async function readRegistrations() {
   try {
-    await readFile(storagePath, 'utf8')
+    const result = await s3.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+      }),
+    )
+
+    const contents = await result.Body.transformToString()
+    const registrations = JSON.parse(contents)
+
+    if (!Array.isArray(registrations)) {
+      throw new Error('Stored registrations data is invalid.')
+    }
+
+    return registrations
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error
-    await writeFile(storagePath, '[]', 'utf8')
+    // An empty bucket means there are no registrations yet.
+    if (
+      error.name === 'NoSuchKey' ||
+      error.$metadata?.httpStatusCode === 404
+    ) {
+      return []
+    }
+
+    throw error
   }
 }
 
-async function readRegistrations() {
-  await ensureStorage()
-  const contents = await readFile(storagePath, 'utf8')
-  return JSON.parse(contents)
-}
-
+// Save registrations to Cloudflare R2.
 async function saveRegistrations(registrations) {
-  await ensureStorage()
-
-  await writeFile(
-    storagePath,
-    JSON.stringify(registrations, null, 2),
-    'utf8',
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: objectKey,
+      Body: JSON.stringify(registrations, null, 2),
+      ContentType: 'application/json',
+    }),
   )
 }
 
@@ -61,9 +102,20 @@ const requiredFields = [
   'departureLocation',
 ]
 
+// Submit a new registration.
 router.post('/', async (req, res) => {
   try {
     const submission = req.body
+
+    if (
+      !submission ||
+      typeof submission !== 'object' ||
+      Array.isArray(submission)
+    ) {
+      return res.status(400).json({
+        message: 'Invalid registration data.',
+      })
+    }
 
     const missingFields = requiredFields.filter(
       (field) =>
@@ -107,26 +159,32 @@ router.post('/', async (req, res) => {
 
     const registrations = await readRegistrations()
 
+    const allowedOptionalFields = [
+      'otherContact',
+      'programme',
+      'lastParticipation',
+      'medicalDetails',
+      'allergyDetails',
+    ]
+
     const registration = {
       id: crypto.randomUUID(),
+
       ...Object.fromEntries(
         Object.entries(submission).filter(
           ([key, value]) =>
-            requiredFields.includes(key) ||
-            [
-              'otherContact',
-              'programme',
-              'lastParticipation',
-              'medicalDetails',
-              'allergyDetails',
-            ].includes(key),
+            (requiredFields.includes(key) ||
+              allowedOptionalFields.includes(key)) &&
+            typeof value === 'string',
         ),
       ),
+
       registrationStatus: 'pending',
       submittedAt: new Date().toISOString(),
     }
 
     registrations.push(registration)
+
     await saveRegistrations(registrations)
 
     return res.status(201).json({
@@ -142,11 +200,16 @@ router.post('/', async (req, res) => {
   }
 })
 
+// Update a registration's status.
 router.patch('/:id/status', requireAdmin, async (req, res) => {
   try {
     const { status } = req.body
 
-    const allowedStatuses = ['pending', 'confirmed', 'cancelled']
+    const allowedStatuses = [
+      'pending',
+      'confirmed',
+      'cancelled',
+    ]
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
@@ -183,6 +246,7 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
   }
 })
 
+// Retrieve all registrations (admin only).
 router.get('/', requireAdmin, async (req, res) => {
   try {
     const registrations = await readRegistrations()
